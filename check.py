@@ -18,9 +18,10 @@ def load(path, default):
         return default
 
 
-def save(path, data):
+def save(path, data, indent=1):
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+        json.dump(data, f, ensure_ascii=False, indent=indent, sort_keys=True,
+                  separators=None if indent else (",", ":"))
 
 
 def fetch(start):
@@ -67,29 +68,36 @@ def main(rows, settings, state):
         if r["USE_DE"] < TODAY:
             continue
         svc = catalog.setdefault(r["PLACE_NM"], {}).setdefault(
-            r["SVC_ID"], {"name": r["SVC_NM"], "times": set()})
-        svc["times"].add(r["USE_BEGIN_HM"])
+            r["SVC_ID"], {"name": r["SVC_NM"], "dates": {}})
+        svc["dates"].setdefault(r["USE_DE"], set()).add(r["USE_BEGIN_HM"])
         if (r["RESVE_POSBL_YN"] == "Y" and r["REMNDR_CO"] >= 1
                 and (r["USE_DE"], r["USE_BEGIN_HM"]) > now_key):
             empty.setdefault(r["SVC_ID"], set()).add((r["USE_DE"], r["USE_BEGIN_HM"]))
     live = {s for courts in catalog.values() for s in courts}
-    save("catalog.json", {p: {s: {"name": c["name"], "times": sorted(c["times"])}
+    save("catalog.json", {p: {s: {"name": c["name"],
+                                  "dates": {d: sorted(t) for d, t in c["dates"].items()}}
                               for s, c in courts.items()}
-                          for p, courts in catalog.items()})
+                          for p, courts in catalog.items()}, indent=None)
 
     opened = state.setdefault("open", {})
     ended = state.setdefault("ended", [])
     current, new_lines, end_lines = {}, [], []
     for a in settings.get("alerts", []):
-        label = f"{a['court']} {'일월화수목금토'[a['day']]} {a['time']}"
-        if a["svc"] not in live:
-            if a["id"] not in ended:
-                end_lines.append(label)
-                ended.append(a["id"])
-            continue
-        found = sorted(d for d, t in empty.get(a["svc"], set())
-                       if t == a["time"]
-                       and (date.fromisoformat(d).weekday() + 1) % 7 == a["day"])
+        if "date" in a:      # 캘린더에서 날짜를 고른 알림
+            label = f"{a['court']} {day_label(a['date'])} {a['time']}"
+            if (a["date"], a["time"]) <= now_key:
+                continue     # 지난 일정: 화면에 회색으로 보이고 메일은 보내지 않음
+            found = [a["date"]] if (a["date"], a["time"]) in empty.get(a["svc"], set()) else []
+        else:                # 예전 방식(요일) 알림
+            label = f"{a['court']} {'일월화수목금토'[a['day']]} {a['time']}"
+            if a["svc"] not in live:
+                if a["id"] not in ended:
+                    end_lines.append(label)
+                    ended.append(a["id"])
+                continue
+            found = sorted(d for d, t in empty.get(a["svc"], set())
+                           if t == a["time"]
+                           and (date.fromisoformat(d).weekday() + 1) % 7 == a["day"])
         current[a["id"]] = found
         fresh = [d for d in found if d not in opened.get(a["id"], [])]
         if fresh:

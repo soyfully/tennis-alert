@@ -22,6 +22,15 @@ li{display:flex;justify-content:space-between;gap:12px;align-items:center;paddin
 li:first-child{border-top:0;padding-top:0}
 li button{flex:none;min-height:34px;padding:0 14px;border-radius:999px;font-size:.85rem;font-weight:500}
 li.ended span{color:#aaa}
+.month{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+.month button{min-height:36px;width:44px;padding:0;border:0;font-size:1.2rem}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;margin-bottom:16px}
+#cal span{color:#999;font-size:.75rem;padding:4px 0}
+#cal button{min-height:40px;padding:0;border:0;border-radius:999px;font-weight:500}
+#cal button:disabled{opacity:1;color:#d5d5d5;cursor:default}
+#times{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;color:#999;font-size:.9rem}
+#times button{min-height:38px;border-radius:999px;font-size:.9rem;font-weight:500}
+#cal button[aria-pressed=true],#times button[aria-pressed=true]{background:#222;border-color:#222;color:#fff}
 #msg{position:fixed;left:16px;right:16px;bottom:calc(100px + env(safe-area-inset-bottom));max-width:528px;margin:0 auto;padding:14px 18px;border-radius:14px;background:#222;color:#fff;z-index:2}
 #msg:empty{display:none}
 nav{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:528px;margin:0 auto;display:flex;gap:4px;padding:6px;background:rgba(255,255,255,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:999px;box-shadow:0 4px 24px rgba(0,0,0,.1);z-index:1}
@@ -43,11 +52,16 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <section id="empty">
 <div class="card">
 <h2>알림 추가</h2>
-<p>고른 코트의 요일과 시간에 빈자리가 새로 생기면 메일을 보내요.</p>
+<p>고른 날짜와 시간에 빈자리가 생기면 메일을 보내요. 날짜와 시간은 여러 개 고를 수 있어요.</p>
 <select id="place" aria-label="테니스장"></select>
 <select id="court" aria-label="코트"></select>
-<select id="day" aria-label="요일"></select>
-<select id="time" aria-label="시작 시각"></select>
+<div class="month">
+<button id="prev" aria-label="이전 달">‹</button>
+<strong id="monthName"></strong>
+<button id="next" aria-label="다음 달">›</button>
+</div>
+<div id="cal"></div>
+<div id="times"></div>
 <button id="add" class="primary">알림 추가</button>
 </div>
 <div class="card">
@@ -88,6 +102,11 @@ const API = "https://api.github.com/repos/soyfully/tennis-alert/contents/setting
 const DAYS = "일월화수목금토";
 const $ = id => document.getElementById(id);
 let catalog = {}, settings = {digestTime: "09:00", favorites: [], alerts: []}, sha, ready = false;
+let month = "", pickedDates = new Set(), pickedTimes = new Set();
+const nowKST = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+const future = (d, t) => `${d} ${t}` > nowKST();
+const dayName = d => DAYS[new Date(d + "T00:00:00Z").getUTCDay()];
+const dateLabel = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${dayName(d)})`;
 
 const getToken = () => { try { return localStorage.getItem("token") || ""; } catch { return ""; } };
 let timer;
@@ -130,12 +149,13 @@ async function change(edit, done) {
   }
   draw();
   buttons().forEach(b => b.disabled = false);
+  drawCal();
 }
 
 function row(text, onDelete, ended) {
   const li = document.createElement("li"), span = document.createElement("span"),
         button = document.createElement("button");
-  span.textContent = ended ? `${text} (이용 기간 종료, 다시 추가해 주세요)` : text;
+  span.textContent = ended ? `${text} (지난 일정)` : text;
   if (ended) li.className = "ended";
   button.textContent = "삭제";
   button.onclick = onDelete;
@@ -145,10 +165,12 @@ function row(text, onDelete, ended) {
 
 function draw() {
   const live = new Set(Object.values(catalog).flatMap(c => Object.keys(c)));
-  $("alerts").replaceChildren(...settings.alerts.map(a => row(
-    `${a.court} · ${DAYS[a.day]} · ${a.time}`,
+  const sorted = [...settings.alerts].sort((a, b) =>
+    `${a.date || ""} ${a.time}`.localeCompare(`${b.date || ""} ${b.time}`));
+  $("alerts").replaceChildren(...sorted.map(a => row(
+    `${a.date ? dateLabel(a.date) : "매주 " + DAYS[a.day]} ${a.time} · ${a.court}`,
     () => change(() => settings.alerts = settings.alerts.filter(x => x.id !== a.id), "삭제했어요."),
-    live.size && !live.has(a.svc))));
+    a.date ? !future(a.date, a.time) : live.size && !live.has(a.svc))));
   if (!settings.alerts.length) $("alerts").textContent = "원하는 코트와 시간을 추가해 보세요.";
   $("favs").replaceChildren(...settings.favorites.map(p => row(p,
     () => change(() => settings.favorites = settings.favorites.filter(x => x !== p), "삭제했어요."))));
@@ -164,32 +186,89 @@ function show(tab) {
   scrollTo(0, 0);
 }
 
+const court = () => (catalog[$("place").value] || {})[$("court").value];
+const openDates = () => court()?.dates || {};
+const timesOf = d => (openDates()[d] || []).filter(t => future(d, t));
+
 function fillCourts() {
   const courts = catalog[$("place").value] || {};
   $("court").replaceChildren(...Object.entries(courts)
     .sort((a, b) => a[1].name.localeCompare(b[1].name, "ko"))
     .map(([id, c]) => option(id, c.name)));
-  fillTimes();
+  resetCal();
 }
-function fillTimes() {
-  const court = (catalog[$("place").value] || {})[$("court").value];
-  $("time").replaceChildren(...(court ? court.times : []).map(t => option(t, t)));
+
+function resetCal() {
+  pickedDates.clear();
+  pickedTimes.clear();
+  const first = Object.keys(openDates()).sort().find(d => timesOf(d).length);
+  month = (first || nowKST()).slice(0, 7);
+  drawCal();
+}
+
+function toggle(set, value) {
+  set.has(value) ? set.delete(value) : set.add(value);
+  drawCal();
+}
+
+function chip(text, pressed, onClick) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.setAttribute("aria-pressed", pressed);
+  b.onclick = onClick;
+  return b;
+}
+
+function drawCal() {
+  if (!month) return;
+  const [y, m] = month.split("-").map(Number);
+  $("monthName").textContent = `${y}년 ${m}월`;
+  const cells = [...DAYS].map(d => Object.assign(document.createElement("span"), {textContent: d}));
+  for (let i = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); i > 0; i--)
+    cells.push(document.createElement("span"));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (let n = 1; n <= last; n++) {
+    const d = `${month}-${String(n).padStart(2, "0")}`;
+    const b = chip(n, pickedDates.has(d), () => toggle(pickedDates, d));
+    b.disabled = !timesOf(d).length;
+    b.setAttribute("aria-label", dateLabel(d));
+    cells.push(b);
+  }
+  $("cal").replaceChildren(...cells);
+
+  const times = [...new Set([...pickedDates].flatMap(timesOf))].sort();
+  pickedTimes.forEach(t => times.includes(t) || pickedTimes.delete(t));
+  $("times").replaceChildren(...times.map(t => chip(t, pickedTimes.has(t), () => toggle(pickedTimes, t))));
+  if (!times.length) $("times").textContent = "날짜를 먼저 골라 주세요.";
+}
+
+function moveMonth(step) {
+  const [y, m] = month.split("-").map(Number);
+  month = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
+  drawCal();
 }
 
 $("place").onchange = fillCourts;
-$("court").onchange = fillTimes;
+$("court").onchange = resetCal;
+$("prev").onclick = () => moveMonth(-1);
+$("next").onclick = () => moveMonth(1);
 $("fav").onclick = () => {
   const p = $("favPlace").value;
   if (!p || settings.favorites.includes(p)) return say("이미 추가했거나 고를 곳이 없어요.");
   change(() => settings.favorites.push(p), "즐겨찾기에 저장했어요.");
 };
 $("add").onclick = () => {
-  const svc = $("court").value, day = Number($("day").value), time = $("time").value;
-  if (!svc || !time) return say("코트와 시간을 골라 주세요.");
-  if (settings.alerts.some(a => a.svc === svc && a.day === day && a.time === time))
-    return say("이미 추가한 알림이에요.");
-  change(() => settings.alerts.push({id: String(Date.now()), place: $("place").value,
-    svc, court: $("court").selectedOptions[0].text, day, time}), "알림을 저장했어요.");
+  const svc = $("court").value;
+  const picked = [...pickedDates].sort().flatMap(date =>
+    timesOf(date).filter(t => pickedTimes.has(t)).map(time => ({date, time})));
+  if (!svc || !picked.length) return say("날짜와 시간을 골라 주세요.");
+  const added = picked.filter(p =>
+    !settings.alerts.some(a => a.svc === svc && a.date === p.date && a.time === p.time));
+  if (!added.length) return say("이미 추가한 알림이에요.");
+  const place = $("place").value, name = $("court").selectedOptions[0].text;
+  change(() => added.forEach((p, i) => settings.alerts.push(
+    {id: `${Date.now()}-${i}`, place, svc, court: name, ...p})),
+    `알림 ${added.length}개를 저장했어요.`);
 };
 $("saveTime").onclick = () => {
   const time = $("digestTime").value;
@@ -201,8 +280,6 @@ $("saveToken").onclick = () => {
 };
 
 (async () => {
-  [...DAYS].forEach((d, i) => $("day").add(option(i, d + "요일")));
-  $("day").value = 6;
   document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
   show(getToken() ? "empty" : "setting");
   $("tokenState").textContent = getToken()
@@ -215,6 +292,8 @@ $("saveToken").onclick = () => {
     for (const id of ["place", "favPlace"])
       $(id).replaceChildren(...Object.keys(catalog).sort().map(p => option(p, p)));
     fillCourts();
+    const any = Object.values(catalog)[0];
+    if (any && !Object.values(any)[0].dates) say("날짜 정보가 아직 없어요. Actions에서 빈자리 알림을 한 번 실행해 주세요.");
   } catch { say("테니스장 목록이 아직 없어요. Actions에서 빈자리 알림을 한 번 실행해 주세요."); }
   try { await load(); ready = true; } catch (e) { say(`설정을 읽지 못했어요 (${e.message}).`); }
   draw();
