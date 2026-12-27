@@ -81,10 +81,10 @@ def main(rows, settings, state):
 
     opened = state.setdefault("open", {})
     ended = state.setdefault("ended", [])
-    current, new_lines, end_lines = {}, [], []
+    current, new_mails, end_lines = {}, [], []
     for a in settings.get("alerts", []):
         if "date" in a:      # 캘린더에서 날짜를 고른 알림
-            label = f"{a['court']} {day_label(a['date'])} {a['time']}"
+            label = f"{day_label(a['date'])} {a['time']} · {a['court']}"
             if (a["date"], a["time"]) <= now_key:
                 continue     # 지난 일정: 화면에 회색으로 보이고 메일은 보내지 않음
             found = [a["date"]] if (a["date"], a["time"]) in empty.get(a["svc"], set()) else []
@@ -101,14 +101,19 @@ def main(rows, settings, state):
         current[a["id"]] = found
         fresh = [d for d in found if d not in opened.get(a["id"], [])]
         if fresh:
-            days = ", ".join(day_label(d) for d in fresh)
-            new_lines.append(f"{label}\n  {days}\n  예약: {BOOK}{a['svc']}")
+            if "date" in a:
+                title, detail = label, label
+            else:            # 요일 알림은 새로 열린 날짜를 제목에 넣음
+                more = f" 외 {len(fresh) - 1}일" if len(fresh) > 1 else ""
+                title = f"{day_label(fresh[0])} {a['time']}{more} · {a['court']}"
+                detail = f"{', '.join(day_label(d) for d in fresh)} {a['time']} · {a['court']}"
+            new_mails.append((title, f"{detail}\n\n예약: {BOOK}{a['svc']}"))
 
-    if new_lines:
-        send(f"[테니스 빈자리] 새 빈자리 {len(new_lines)}건", "\n\n".join(new_lines))
+    for title, body in new_mails:   # 알림 하나에 메일 하나
+        send(f"[오늘의 코트] {title}에 빈 코트가 생겼어요!", body)
     state["open"] = current
     if end_lines:
-        send("[테니스 빈자리] 종료된 알림이 있어요",
+        send("[오늘의 코트] 종료된 알림이 있어요",
              "이용 기간이 끝났어요. 새 코트로 다시 추가해 주세요.\n\n" + "\n".join(end_lines))
     save("seen.json", state)
 
@@ -128,7 +133,7 @@ def main(rows, settings, state):
                           for d, ts in by_day.items()]
             body = "\n".join(text for _, text in sorted(lines)) or "빈자리가 없어요."
             blocks.append(f"■ {place}\n{body}")
-        send(f"[테니스 빈자리] 오늘의 잔여 자리 ({DIGEST_DAYS}일)",
+        send("[오늘의 코트] 즐겨찾는 코트의 잔여 코트를 확인하세요!",
              "\n\n".join(blocks) + "\n\n예약: https://yeyak.seoul.go.kr")
         state["digestDate"] = TODAY
         save("seen.json", state)
