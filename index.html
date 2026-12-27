@@ -129,11 +129,11 @@ async function load() {
   settings = {...settings, ...JSON.parse(new TextDecoder().decode(bytes))};
 }
 
-const fail = text => { say(""); alert(text); return false; };
+const fail = text => { say(text); return false; };
 
 async function change(edit, done) {
   if (!ready) return fail("설정을 아직 못 읽었어요. 새로고침해 주세요.");
-  if (!getToken()) { fail("저장하지 못했어요. 먼저 GitHub 토큰을 저장해 주세요."); show("setting"); return false; }
+  if (!getToken()) { show("setting"); return fail("저장하지 못했어요. 먼저 GitHub 토큰을 저장해 주세요."); }
   const before = structuredClone(settings);
   edit();
   const buttons = () => document.querySelectorAll("button");
@@ -288,10 +288,7 @@ $("saveTime").onclick = () => {
 };
 $("saveToken").onclick = () => {
   const value = $("token").value.trim();
-  if (!value) {
-    if (!getToken()) return fail("GitHub 토큰을 입력해 주세요.");
-    if (!confirm("저장된 토큰을 지울까요?")) return;
-  }
+  if (!value) return fail("GitHub 토큰을 입력해 주세요.");
   try { localStorage.setItem("token", value); location.reload(); }
   catch { say("이 브라우저에서는 토큰을 저장할 수 없어요."); }
 };
