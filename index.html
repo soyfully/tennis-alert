@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>테니스 빈자리 알리미</title>
+<style>
+body{margin:0 auto;max-width:560px;padding:16px;font-family:system-ui,sans-serif;color:#14251d}
+h1{background:#1f5c45;color:#fff;padding:18px 16px;border-bottom:6px solid #d8f000;font-size:1.3rem}
+h2{font-size:1.05rem;margin:28px 0 8px;color:#1f5c45}
+select,input,button{font:inherit;padding:10px;border:1px solid #9bb3a8;border-radius:6px;background:#fff}
+select,#token{width:100%;box-sizing:border-box;margin-bottom:8px}
+button{background:#1f5c45;color:#fff;border-color:#1f5c45;cursor:pointer}
+button:disabled{opacity:.5}
+li{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #dde7e2}
+ul{list-style:none;padding:0}
+li.ended span{color:#8a938f}
+#msg{position:sticky;top:0;background:#d8f000;padding:8px}
+#msg:empty{display:none}
+</style>
+</head>
+<body>
+<h1>테니스 빈자리 알리미</h1>
+<p id="msg" role="status"></p>
+<details id="auth"><summary>GitHub 토큰 입력 (처음 한 번)</summary>
+<p><input id="token" type="password" placeholder="github_pat_..."><button id="saveToken">토큰 저장</button></p></details>
+
+<h2>테니스장</h2>
+<select id="place" aria-label="테니스장"></select>
+<button id="fav">즐겨찾기 추가</button>
+
+<h2>빈자리 알림 추가</h2>
+<select id="court" aria-label="코트"></select>
+<select id="day" aria-label="요일"></select>
+<select id="time" aria-label="시작 시각"></select>
+<button id="add">알림 추가</button>
+
+<h2>내 알림</h2>
+<ul id="alerts"></ul>
+
+<h2>즐겨찾기 (매일 잔여 자리 메일)</h2>
+<ul id="favs"></ul>
+<input id="digest" type="time" value="09:00" aria-label="받는 시각">
+<button id="saveTime">시간 저장</button>
+
+<script>
+const API = "https://api.github.com/repos/soyfully/tennis-alert/contents/settings.json";
+const DAYS = "일월화수목금토";
+const $ = id => document.getElementById(id);
+let catalog = {}, settings = {digestTime: "09:00", favorites: [], alerts: []}, sha, ready = false;
+
+const getToken = () => { try { return localStorage.getItem("token") || ""; } catch { return ""; } };
+const say = text => $("msg").textContent = text;
+const headers = () => getToken() ? {Authorization: "Bearer " + getToken()} : {};
+const option = (value, text) => new Option(text, value);
+
+async function load() {
+  const res = await fetch(API, {headers: headers(), cache: "no-store"});
+  if (res.status === 404) return;            // 아직 저장한 적 없음
+  if (!res.ok) throw new Error(res.status);
+  const file = await res.json();
+  sha = file.sha;
+  const bytes = Uint8Array.from(atob(file.content.replace(/\n/g, "")), c => c.charCodeAt(0));
+  settings = {...settings, ...JSON.parse(new TextDecoder().decode(bytes))};
+}
+
+async function change(edit, done) {
+  if (!ready) return say("설정을 아직 못 읽었어요. 새로고침해 주세요.");
+  if (!getToken()) { $("auth").open = true; return say("먼저 GitHub 토큰을 저장해 주세요."); }
+  const before = structuredClone(settings);
+  edit();
+  const buttons = () => document.querySelectorAll("button");
+  buttons().forEach(b => b.disabled = true);
+  say("저장 중...");
+  try {
+    const bytes = new TextEncoder().encode(JSON.stringify(settings, null, 1));
+    const res = await fetch(API, {method: "PUT", headers: headers(), body: JSON.stringify(
+      {message: "알림 설정 변경", sha, content: btoa(String.fromCharCode(...bytes))})});
+    if (!res.ok) throw new Error(res.status);
+    sha = (await res.json()).content.sha;
+    say(done);
+  } catch (e) {
+    settings = before;
+    say(`저장하지 못했어요 (${e.message}). 토큰 권한을 확인하고 새로고침해 주세요.`);
+  }
+  draw();
+  buttons().forEach(b => b.disabled = false);
+}
+
+function row(text, onDelete, ended) {
+  const li = document.createElement("li"), span = document.createElement("span"),
+        button = document.createElement("button");
+  span.textContent = ended ? `${text} (이용 기간 종료, 다시 추가해 주세요)` : text;
+  if (ended) li.className = "ended";
+  button.textContent = "삭제";
+  button.onclick = onDelete;
+  li.append(span, button);
+  return li;
+}
+
+function draw() {
+  const live = new Set(Object.values(catalog).flatMap(c => Object.keys(c)));
+  $("alerts").replaceChildren(...settings.alerts.map(a => row(
+    `${a.court} · ${DAYS[a.day]} · ${a.time}`,
+    () => change(() => settings.alerts = settings.alerts.filter(x => x.id !== a.id), "삭제했어요."),
+    live.size && !live.has(a.svc))));
+  if (!settings.alerts.length) $("alerts").textContent = "원하는 코트와 시간을 추가해 보세요.";
+  $("favs").replaceChildren(...settings.favorites.map(p => row(p,
+    () => change(() => settings.favorites = settings.favorites.filter(x => x !== p), "삭제했어요."))));
+  if (!settings.favorites.length) $("favs").textContent = "즐겨찾기한 테니스장이 없어요.";
+  $("digest").value = settings.digestTime;
+}
+
+function fillCourts() {
+  const courts = catalog[$("place").value] || {};
+  $("court").replaceChildren(...Object.entries(courts)
+    .sort((a, b) => a[1].name.localeCompare(b[1].name, "ko"))
+    .map(([id, c]) => option(id, c.name)));
+  fillTimes();
+}
+function fillTimes() {
+  const court = (catalog[$("place").value] || {})[$("court").value];
+  $("time").replaceChildren(...(court ? court.times : []).map(t => option(t, t)));
+}
+
+$("place").onchange = fillCourts;
+$("court").onchange = fillTimes;
+$("fav").onclick = () => {
+  const p = $("place").value;
+  if (!p || settings.favorites.includes(p)) return say("이미 추가했거나 고를 곳이 없어요.");
+  change(() => settings.favorites.push(p), "즐겨찾기에 저장했어요.");
+};
+$("add").onclick = () => {
+  const svc = $("court").value, day = Number($("day").value), time = $("time").value;
+  if (!svc || !time) return say("코트와 시간을 골라 주세요.");
+  if (settings.alerts.some(a => a.svc === svc && a.day === day && a.time === time))
+    return say("이미 추가한 알림이에요.");
+  change(() => settings.alerts.push({id: String(Date.now()), place: $("place").value,
+    svc, court: $("court").selectedOptions[0].text, day, time}), "알림을 저장했어요.");
+};
+$("saveTime").onclick = () => {
+  const time = $("digest").value;
+  if (time) change(() => settings.digestTime = time, "시간을 저장했어요.");
+};
+$("saveToken").onclick = () => {
+  try { localStorage.setItem("token", $("token").value.trim()); location.reload(); }
+  catch { say("이 브라우저에서는 토큰을 저장할 수 없어요."); }
+};
+
+(async () => {
+  [...DAYS].forEach((d, i) => $("day").add(option(i, d + "요일")));
+  $("day").value = 6;
+  if (!getToken()) $("auth").open = true;
+  try {
+    const res = await fetch("https://raw.githubusercontent.com/soyfully/tennis-alert/main/catalog.json", {cache: "no-store"});
+    if (!res.ok) throw new Error();
+    catalog = await res.json();
+    $("place").replaceChildren(...Object.keys(catalog).sort().map(p => option(p, p)));
+    fillCourts();
+  } catch { say("테니스장 목록이 아직 없어요. Actions에서 빈자리 알림을 한 번 실행해 주세요."); }
+  try { await load(); ready = true; } catch (e) { say(`설정을 읽지 못했어요 (${e.message}).`); }
+  draw();
+})();
+</script>
+</body>
+</html>
