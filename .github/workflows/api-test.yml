@@ -1,0 +1,67 @@
+name: API 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 전체 데이터 호출 테스트
+        env:
+          SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, time, urllib.request
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import datetime, timedelta, timezone
+
+          KEY = os.environ.get("SEOUL_API_KEY", "").strip()
+          SERVICE = "tvYeyakTennis2026"
+          if not KEY:
+              raise SystemExit("SEOUL_API_KEY 비밀값이 없어요.")
+
+          def fetch(start):
+              url = f"http://openapi.seoul.go.kr:8088/{KEY}/json/{SERVICE}/{start}/{start + 999}/"
+              error = ""
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=60) as res:
+                          text = res.read().decode("utf-8")
+                      data = json.loads(text)
+                      if SERVICE in data:
+                          return data[SERVICE], ""
+                      error = text[:200]
+                  except Exception as e:
+                      error = type(e).__name__
+                  time.sleep(2 * (attempt + 1))
+              return None, error.replace(KEY, "***")
+
+          began = time.time()
+          first, error = fetch(1)
+          if first is None:
+              raise SystemExit(f"첫 호출 실패: {error}")
+
+          total = int(first["list_total_count"])
+          starts = range(1001, total + 1, 1000)
+          with ThreadPoolExecutor(max_workers=5) as pool:
+              results = [(first, "")] + list(pool.map(fetch, starts))
+
+          rows = [r for body, _ in results if body for r in body["row"]]
+          failed = [e for body, e in results if body is None]
+          today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y-%m-%d")
+          future = [r for r in rows if r["USE_DE"] >= today]
+          empty = [r for r in future
+                   if r["RESVE_POSBL_YN"] == "Y" and r["REMNDR_CO"] >= 1]
+
+          print(f"전체 건수: {total}")
+          print(f"받은 건수: {len(rows)}")
+          print(f"호출 {len(results)}번 중 실패 {len(failed)}번")
+          if failed:
+              print(f"실패 예시: {failed[0]}")
+          print(f"걸린 시간: {time.time() - began:.0f}초")
+          print(f"오늘({today}) 이후 건수: {len(future)}")
+          print(f"그중 빈자리: {len(empty)}")
+          print(f"테니스장 수: {len({r['PLACE_NM'] for r in rows})}")
+          EOF
