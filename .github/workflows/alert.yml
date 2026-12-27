@@ -2,8 +2,6 @@ name: 빈자리 알림
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "7-59/10 * * * *"
 
 permissions:
   contents: write
