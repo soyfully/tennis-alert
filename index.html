@@ -24,14 +24,14 @@ li button{flex:none;min-height:34px;padding:0 14px;border-radius:999px;font-size
 li.ended span{color:#aaa}
 .month{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
 .month button{min-height:36px;width:44px;padding:0;border:0;font-size:1.2rem}
-#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;margin-bottom:16px}
-#cal span{color:#999;font-size:.75rem;padding:4px 0}
-#cal button{min-height:40px;padding:0;border:0;border-radius:999px;font-weight:500}
-#cal button:disabled{opacity:1;color:#d5d5d5;cursor:default}
+#cal,#openCal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;margin-bottom:16px}
+#cal span,#openCal span{color:#999;font-size:.75rem;padding:4px 0}
+#cal button,#openCal button{min-height:40px;padding:0;border:0;border-radius:999px;font-weight:500}
+#cal button:disabled,#openCal button:disabled{opacity:1;color:#d5d5d5;cursor:default}
 #times:empty{display:none}
 #times{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;color:#999;font-size:.9rem}
 #times button{min-height:38px;border-radius:999px;font-size:.9rem;font-weight:500}
-#cal button[aria-pressed=true],#times button[aria-pressed=true]{background:#222;border-color:#222;color:#fff}
+#cal button[aria-pressed=true],#openCal button[aria-pressed=true],#times button[aria-pressed=true]{background:#222;border-color:#222;color:#fff}
 #msg{position:fixed;left:16px;right:16px;bottom:calc(100px + env(safe-area-inset-bottom));max-width:528px;margin:0 auto;padding:14px 18px;border-radius:14px;background:#222;color:#fff;z-index:2}
 #msg:empty{display:none}
 nav{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:528px;margin:0 auto;display:flex;gap:4px;padding:6px;background:rgba(255,255,255,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:999px;box-shadow:0 4px 24px rgba(0,0,0,.1);z-index:1}
@@ -39,21 +39,30 @@ nav button{flex:1;display:flex;flex-direction:column;align-items:center;justify-
 nav button:disabled{opacity:1}
 nav button[aria-current]{background:#ececee}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.head h2{margin:0}
+.star{min-height:36px;width:40px;padding:0;border:0;font-size:1.3rem;flex:none}
+.court{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #f0f0f0;font-size:.95rem}
+.court:first-of-type{margin-top:12px}
+.slots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.slots span{padding:4px 10px;border-radius:999px;background:#f4f4f5;font-size:.85rem;font-weight:600}
+.court a{flex:none;padding:8px 14px;border-radius:999px;background:#222;color:#fff;font-size:.85rem;font-weight:600;text-decoration:none}
+#checked{margin:0 4px 12px}
 </style>
 </head>
 <body>
 <h1>오늘의 코트</h1>
 <p id="msg" role="status"></p>
 <nav aria-label="메뉴">
-<button data-tab="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/></svg>빈자리 알림</button>
-<button data-tab="digest"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>잔여 자리 알림</button>
+<button data-tab="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/></svg>빈 코트 알림</button>
+<button data-tab="open"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>예약 가능 코트</button>
 <button data-tab="setting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.1 10.1L21.9 10.4L21.9 13.6L19.1 13.9L18.4 15.7L20.1 17.9L17.9 20.1L15.7 18.4L13.9 19.1L13.6 21.9L10.4 21.9L10.1 19.1L8.3 18.4L6.1 20.1L3.9 17.9L5.6 15.7L4.9 13.9L2.1 13.6L2.1 10.4L4.9 10.1L5.6 8.3L3.9 6.1L6.1 3.9L8.3 5.6L10.1 4.9L10.4 2.1L13.6 2.1L13.9 4.9L15.7 5.6L17.9 3.9L20.1 6.1L18.4 8.3z"/><circle cx="12" cy="12" r="3"/></svg>설정</button>
 </nav>
 
 <section id="empty">
 <div class="card">
 <h2>알림 추가</h2>
-<p>고른 날짜와 시간에 빈자리가 생기면 메일을 보내요.<br>날짜는 하나, 시간은 여러 개 고를 수 있어요.</p>
+<p>고른 날짜와 시간에 빈 코트가 생기면 메일을 보내요.<br>날짜는 하나, 시간은 여러 개 고를 수 있어요.</p>
 <select id="place" aria-label="테니스장"></select>
 <select id="court" aria-label="코트"></select>
 <div class="month">
@@ -71,22 +80,18 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 </div>
 </section>
 
-<section id="digest" hidden>
+<section id="open" hidden>
+<p id="checked"></p>
 <div class="card">
-<h2>받는 시각</h2>
-<p>즐겨찾기한 테니스장의 14일치 잔여 자리를 하루 한 번 메일로 보내요.</p>
-<input id="digestTime" type="time" value="09:00" aria-label="받는 시각">
-<button id="saveTime" class="primary">시간 저장</button>
+<select id="openPlace" aria-label="테니스장"></select>
+<div class="month">
+<button id="openPrev" aria-label="이전 달">‹</button>
+<strong id="openMonthName"></strong>
+<button id="openNext" aria-label="다음 달">›</button>
 </div>
-<div class="card">
-<h2>즐겨찾기 추가</h2>
-<select id="favPlace" aria-label="테니스장"></select>
-<button id="fav" class="primary">즐겨찾기 추가</button>
+<div id="openCal"></div>
 </div>
-<div class="card">
-<h2>내 즐겨찾기</h2>
-<ul id="favs"></ul>
-</div>
+<div id="results"></div>
 </section>
 
 <section id="setting" hidden>
@@ -101,8 +106,10 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <script>
 const API = "https://api.github.com/repos/soyfully/tennis-alert/contents/settings.json";
 const DAYS = "일월화수목금토";
+const BOOK = "https://yeyak.seoul.go.kr/web/reservation/selectReservView.do?rsv_svc_id=";
+const CATALOG = "https://raw.githubusercontent.com/soyfully/tennis-alert/main/catalog.json";
 const $ = id => document.getElementById(id);
-let catalog = {}, settings = {digestTime: "09:00", favorites: [], alerts: []}, sha, ready = false;
+let catalog = {}, settings = {favorites: [], alerts: []}, sha, ready = false;
 let month = "", pickedDates = new Set(), pickedTimes = new Set();
 const nowKST = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
 const future = (d, t) => `${d} ${t}` > nowKST();
@@ -155,6 +162,7 @@ async function change(edit, done) {
   draw();
   buttons().forEach(b => b.disabled = false);
   drawCal();
+  drawOpen();
   return ok;
 }
 
@@ -178,10 +186,82 @@ function draw() {
     () => change(() => settings.alerts = settings.alerts.filter(x => x.id !== a.id), "삭제했어요."),
     a.date ? !future(a.date, a.time) : live.size && !live.has(a.svc))));
   if (!settings.alerts.length) $("alerts").textContent = "원하는 코트와 시간을 추가해 보세요.";
-  $("favs").replaceChildren(...settings.favorites.map(p => row(p,
-    () => change(() => settings.favorites = settings.favorites.filter(x => x !== p), "삭제했어요."))));
-  if (!settings.favorites.length) $("favs").textContent = "즐겨찾기한 테니스장이 없어요.";
-  $("digestTime").value = settings.digestTime;
+  drawOpen();
+}
+
+let openMonth = "", openDate = "";
+const openTimes = (c, d) => (c.open?.[d] || []).filter(t => future(d, t));
+const shownPlaces = () => $("openPlace").value ? [$("openPlace").value] : Object.keys(catalog).sort();
+const el = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+
+function drawChecked() {
+  const times = Object.values(catalog).flatMap(c => Object.values(c).map(v => v.checked)).filter(Boolean).sort();
+  const last = times.at(-1);
+  if (!last) return $("checked").textContent = "아직 확인한 기록이 없어요.";
+  const min = Math.max(0, Math.floor((Date.now() - Date.parse(last.replace(" ", "T") + ":00+09:00")) / 60000));
+  const ago = min < 1 ? "방금 전" : min < 60 ? `${min}분 전` : min < 1440 ? `${Math.floor(min / 60)}시간 ${min % 60}분 전` : `${Math.floor(min / 1440)}일 전`;
+  const when = last.slice(0, 10) === nowKST().slice(0, 10) ? last.slice(11) : `${dateLabel(last.slice(0, 10))} ${last.slice(11)}`;
+  $("checked").textContent = `${when} 확인 (${ago}) · 예약 전에 사이트에서 다시 확인해 주세요.`;
+}
+
+function drawOpen() {
+  drawChecked();
+  const places = shownPlaces();
+  const days = new Set(places.flatMap(p => Object.values(catalog[p] || {})
+    .flatMap(c => Object.keys(c.open || {}).filter(d => openTimes(c, d).length))));
+  const today = nowKST().slice(0, 10);
+  if (!openDate || openDate < today) openDate = days.has(today) ? today : [...days].sort()[0] || today;
+  if (!openMonth) openMonth = openDate.slice(0, 7);
+  const [y, m] = openMonth.split("-").map(Number);
+  $("openMonthName").textContent = `${y}년 ${m}월`;
+  const cells = [...DAYS].map(d => el("span", {textContent: d}));
+  for (let i = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); i > 0; i--) cells.push(el("span"));
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (let n = 1; n <= last; n++) {
+    const d = `${openMonth}-${String(n).padStart(2, "0")}`;
+    const b = chip(n, d === openDate, () => { openDate = d; drawOpen(); });
+    b.disabled = !days.has(d);
+    b.setAttribute("aria-label", dateLabel(d));
+    cells.push(b);
+  }
+  $("openCal").replaceChildren(...cells);
+
+  const fav = p => settings.favorites.includes(p);
+  const cards = [...places].sort((a, b) => fav(b) - fav(a)).flatMap(p => {
+    const rows = Object.entries(catalog[p] || {})
+      .filter(([, c]) => openTimes(c, openDate).length)
+      .sort((a, b) => a[1].name.localeCompare(b[1].name, "ko"))
+      .map(([id, c]) => el("div", {className: "court"},
+        el("div", {}, c.name,
+          el("div", {className: "slots"}, ...openTimes(c, openDate).map(t => el("span", {textContent: t})))),
+        el("a", {href: BOOK + id, target: "_blank", rel: "noopener", textContent: "예약"})));
+    if (!rows.length) return [];
+    const star = el("button", {className: "star", textContent: fav(p) ? "★" : "☆"});
+    star.setAttribute("aria-label", `${p} 즐겨찾기`);
+    star.setAttribute("aria-pressed", fav(p));
+    star.onclick = () => change(
+      () => settings.favorites = fav(p) ? settings.favorites.filter(x => x !== p) : [...settings.favorites, p],
+      fav(p) ? "즐겨찾기에서 뺐어요." : "즐겨찾기에 저장했어요.");
+    return [el("div", {className: "card"}, el("div", {className: "head"}, el("h2", {textContent: p}), star), ...rows)];
+  });
+  $("results").replaceChildren(...(cards.length ? cards
+    : [el("div", {className: "card"}, `${dateLabel(openDate)}에는 예약 가능한 코트가 없어요.`)]));
+}
+
+function moveOpenMonth(step) {
+  const [y, m] = openMonth.split("-").map(Number);
+  openMonth = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 7);
+  drawOpen();
+}
+
+async function loadCatalog() {
+  const res = await fetch(CATALOG, {cache: "no-store"});
+  if (!res.ok) throw new Error();
+  catalog = await res.json();
 }
 
 function show(tab) {
@@ -190,6 +270,7 @@ function show(tab) {
     b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   say("");
   scrollTo(0, 0);
+  if (tab === "open") loadCatalog().then(drawOpen).catch(() => {});
 }
 
 const court = () => (catalog[$("place").value] || {})[$("court").value];
@@ -263,11 +344,10 @@ $("place").onchange = fillCourts;
 $("court").onchange = resetCal;
 $("prev").onclick = () => moveMonth(-1);
 $("next").onclick = () => moveMonth(1);
-$("fav").onclick = () => {
-  const p = $("favPlace").value;
-  if (!p || settings.favorites.includes(p)) return say("이미 추가했거나 고를 곳이 없어요.");
-  change(() => settings.favorites.push(p), "즐겨찾기에 저장했어요.");
-};
+$("openPlace").onchange = () => { openDate = ""; openMonth = ""; drawOpen(); };
+$("openPrev").onclick = () => moveOpenMonth(-1);
+$("openNext").onclick = () => moveOpenMonth(1);
+setInterval(drawChecked, 60000);
 $("add").onclick = async () => {
   const svc = $("court").value;
   const picked = [...pickedDates].sort().flatMap(date =>
@@ -281,10 +361,6 @@ $("add").onclick = async () => {
     {id: `${Date.now()}-${i}`, place, svc, court: name, ...p})),
     `알림 ${added.length}개를 저장했어요.`);
   if (ok) { pickedDates.clear(); pickedTimes.clear(); drawCal(); }   // 보던 달은 그대로
-};
-$("saveTime").onclick = () => {
-  const time = $("digestTime").value;
-  if (time) change(() => settings.digestTime = time, "시간을 저장했어요.");
 };
 $("saveToken").onclick = () => {
   const value = $("token").value.trim();
@@ -300,11 +376,9 @@ $("saveToken").onclick = () => {
     ? "이 브라우저에 토큰이 저장돼 있어요. 바꿀 때만 새로 입력해 주세요."
     : "알림을 저장하려면 처음 한 번 토큰을 입력해 주세요.";
   try {
-    const res = await fetch("https://raw.githubusercontent.com/soyfully/tennis-alert/main/catalog.json", {cache: "no-store"});
-    if (!res.ok) throw new Error();
-    catalog = await res.json();
-    for (const id of ["place", "favPlace"])
-      $(id).replaceChildren(...Object.keys(catalog).sort().map(p => option(p, p)));
+    await loadCatalog();
+    $("place").replaceChildren(...Object.keys(catalog).sort().map(p => option(p, p)));
+    $("openPlace").replaceChildren(option("", "전체 테니스장"), ...Object.keys(catalog).sort().map(p => option(p, p)));
     fillCourts();
     const any = Object.values(catalog)[0];
     if (any && !Object.values(any)[0].dates) say("날짜 정보가 아직 없어요. Actions에서 빈자리 알림을 한 번 실행해 주세요.");

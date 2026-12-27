@@ -5,7 +5,6 @@ from email.mime.text import MIMEText
 
 SERVICE = "tvYeyakTennis2026"  # 해가 바뀌어 서비스명이 달라지면 여기만 수정
 BOOK = "https://yeyak.seoul.go.kr/web/reservation/selectReservView.do?rsv_svc_id="
-DIGEST_DAYS = 14
 NOW = datetime.now(timezone(timedelta(hours=9)))
 TODAY = NOW.strftime("%Y-%m-%d")
 
@@ -74,10 +73,17 @@ def main(rows, settings, state):
                 and (r["USE_DE"], r["USE_BEGIN_HM"]) > now_key):
             empty.setdefault(r["SVC_ID"], set()).add((r["USE_DE"], r["USE_BEGIN_HM"]))
     live = {s for courts in catalog.values() for s in courts}
-    save("catalog.json", {p: {s: {"name": c["name"],
-                                  "dates": {d: sorted(t) for d, t in c["dates"].items()}}
-                              for s, c in courts.items()}
-                          for p, courts in catalog.items()}, indent=None)
+    checked = NOW.strftime("%Y-%m-%d %H:%M")     # 화면의 '마지막 확인' 시각
+    out = {}
+    for p, courts in catalog.items():
+        for sid, c in courts.items():
+            free = {}
+            for d, t in sorted(empty.get(sid, set())):
+                free.setdefault(d, []).append(t)
+            out.setdefault(p, {})[sid] = {
+                "name": c["name"], "checked": checked, "open": free,
+                "dates": {d: sorted(t) for d, t in c["dates"].items()}}
+    save("catalog.json", out, indent=None)
 
     opened = state.setdefault("open", {})
     ended = state.setdefault("ended", [])
@@ -116,27 +122,6 @@ def main(rows, settings, state):
         send("[오늘의 코트] 종료된 알림이 있어요",
              "이용 기간이 끝났어요. 새 코트로 다시 추가해 주세요.\n\n" + "\n".join(end_lines))
     save("seen.json", state)
-
-    favorites = settings.get("favorites", [])
-    if (favorites and state.get("digestDate") != TODAY
-            and now_key[1] >= settings.get("digestTime", "09:00")):
-        until = (NOW + timedelta(days=DIGEST_DAYS)).strftime("%Y-%m-%d")
-        blocks = []
-        for place in favorites:
-            lines = []
-            for svc, court in catalog.get(place, {}).items():
-                by_day = {}
-                for d, t in empty.get(svc, set()):
-                    if d <= until:
-                        by_day.setdefault(d, []).append(t)
-                lines += [(d, f"{day_label(d)} {court['name']}: {', '.join(sorted(ts))}")
-                          for d, ts in by_day.items()]
-            body = "\n".join(text for _, text in sorted(lines)) or "빈자리가 없어요."
-            blocks.append(f"■ {place}\n{body}")
-        send("[오늘의 코트] 즐겨찾는 코트의 잔여 코트를 확인하세요!",
-             "\n\n".join(blocks) + "\n\n예약: https://yeyak.seoul.go.kr")
-        state["digestDate"] = TODAY
-        save("seen.json", state)
 
 
 if __name__ == "__main__":
