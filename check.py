@@ -23,13 +23,13 @@ def save(path, data, indent=1):
                   separators=None if indent else (",", ":"))
 
 
-def fetch(start):
+def fetch(start, service=SERVICE):
     key = os.environ["SEOUL_API_KEY"].strip()
-    url = f"http://openapi.seoul.go.kr:8088/{key}/json/{SERVICE}/{start}/{start + 999}/"
+    url = f"http://openapi.seoul.go.kr:8088/{key}/json/{service}/{start}/{start + 999}/"
     for attempt in range(3):
         try:
             with urllib.request.urlopen(url, timeout=60) as res:
-                return json.load(res)[SERVICE]
+                return json.load(res)[service]
         except Exception:
             time.sleep(3 * (attempt + 1))
     # 일부만 받은 데이터로 판단하지 않도록 중단 (주소에 키가 있어 출력하지 않음)
@@ -42,6 +42,19 @@ def fetch_all():
     with ThreadPoolExecutor(max_workers=5) as pool:
         pages = [first] + list(pool.map(fetch, starts))
     return [r for p in pages for r in p["row"]]
+
+
+def fetch_areas():
+    """서비스 번호별 자치구. 화면 표시용이라 실패해도 알림 확인은 계속한다."""
+    service = "ListPublicReservationSport"
+    try:
+        first = fetch(1, service)
+        starts = range(1001, int(first["list_total_count"]) + 1, 1000)
+        pages = [first] + [fetch(s, service) for s in starts]
+        return {r["SVCID"]: r["AREANM"] for p in pages for r in p["row"] if r.get("AREANM")}
+    except (Exception, SystemExit) as e:
+        print("자치구 정보를 가져오지 못했어요:", type(e).__name__)
+        return {}
 
 
 def day_label(d):
@@ -60,7 +73,7 @@ def send(subject, body):
         smtp.send_message(msg)
 
 
-def main(rows, settings, state):
+def main(rows, settings, state, areas=None):
     now_key = (TODAY, NOW.strftime("%H:%M"))
     catalog, empty = {}, {}
     for r in rows:
@@ -75,6 +88,8 @@ def main(rows, settings, state):
     live = {s for courts in catalog.values() for s in courts}
     checked = NOW.strftime("%Y-%m-%d %H:%M")     # 화면의 '마지막 확인' 시각
     out = {}
+    before = {sid: c.get("area") for courts in load("catalog.json", {}).values()
+              for sid, c in courts.items()}    # 이번에 못 받으면 이전 값 유지
     for p, courts in catalog.items():
         for sid, c in courts.items():
             free = {}
@@ -83,6 +98,9 @@ def main(rows, settings, state):
             out.setdefault(p, {})[sid] = {
                 "name": c["name"], "checked": checked, "open": free,
                 "dates": {d: sorted(t) for d, t in c["dates"].items()}}
+            area = (areas or {}).get(sid) or before.get(sid)
+            if area:
+                out[p][sid]["area"] = area
     save("catalog.json", out, indent=None)
 
     opened = state.setdefault("open", {})
@@ -125,4 +143,4 @@ def main(rows, settings, state):
 
 
 if __name__ == "__main__":
-    main(fetch_all(), load("settings.json", {}), load("seen.json", {}))
+    main(fetch_all(), load("settings.json", {}), load("seen.json", {}), fetch_areas())
