@@ -287,13 +287,18 @@ $("saveTime").onclick = () => {
   if (time) change(() => settings.digestTime = time, "시간을 저장했어요.");
 };
 $("saveToken").onclick = () => {
-  try { localStorage.setItem("token", $("token").value.trim()); location.reload(); }
+  const value = $("token").value.trim();
+  if (!value) {
+    if (!getToken()) return fail("GitHub 토큰을 입력해 주세요.");
+    if (!confirm("저장된 토큰을 지울까요?")) return;
+  }
+  try { localStorage.setItem("token", value); location.reload(); }
   catch { say("이 브라우저에서는 토큰을 저장할 수 없어요."); }
 };
 
 (async () => {
   document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.tab));
-  show(getToken() ? "empty" : "setting");
+  show("empty");
   $("tokenState").textContent = getToken()
     ? "이 브라우저에 토큰이 저장돼 있어요. 바꿀 때만 새로 입력해 주세요."
     : "알림을 저장하려면 처음 한 번 토큰을 입력해 주세요.";
