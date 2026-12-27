@@ -47,7 +47,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 .slots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .slots span{padding:4px 10px;border-radius:999px;background:#f4f4f5;font-size:.85rem;font-weight:600}
 .court a{flex:none;padding:8px 14px;border-radius:999px;background:#222;color:#fff;font-size:.85rem;font-weight:600;text-decoration:none}
-#checked{margin:0 4px 12px}
+#checked{margin:0;text-align:center;white-space:pre-line}
 </style>
 </head>
 <body>
@@ -81,7 +81,6 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 </section>
 
 <section id="open" hidden>
-<p id="checked"></p>
 <div class="card">
 <select id="openPlace" aria-label="테니스장"></select>
 <div class="month">
@@ -90,6 +89,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <button id="openNext" aria-label="다음 달">›</button>
 </div>
 <div id="openCal"></div>
+<p id="checked"></p>
 </div>
 <div id="results"></div>
 </section>
@@ -205,7 +205,7 @@ function drawChecked() {
   const min = Math.max(0, Math.floor((Date.now() - Date.parse(last.replace(" ", "T") + ":00+09:00")) / 60000));
   const ago = min < 1 ? "방금 전" : min < 60 ? `${min}분 전` : min < 1440 ? `${Math.floor(min / 60)}시간 ${min % 60}분 전` : `${Math.floor(min / 1440)}일 전`;
   const when = last.slice(0, 10) === nowKST().slice(0, 10) ? last.slice(11) : `${dateLabel(last.slice(0, 10))} ${last.slice(11)}`;
-  $("checked").textContent = `${when} 확인 (${ago}) · 예약 전에 사이트에서 다시 확인해 주세요.`;
+  $("checked").textContent = `${when} 확인 (${ago})\n예약 전에 사이트에서 다시 확인해 주세요.`;
 }
 
 function drawOpen() {
