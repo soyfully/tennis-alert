@@ -28,6 +28,7 @@ li.ended span{color:#aaa}
 #cal span{color:#999;font-size:.75rem;padding:4px 0}
 #cal button{min-height:40px;padding:0;border:0;border-radius:999px;font-weight:500}
 #cal button:disabled{opacity:1;color:#d5d5d5;cursor:default}
+#times:empty{display:none}
 #times{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;color:#999;font-size:.9rem}
 #times button{min-height:38px;border-radius:999px;font-size:.9rem;font-weight:500}
 #cal button[aria-pressed=true],#times button[aria-pressed=true]{background:#222;border-color:#222;color:#fff}
@@ -52,7 +53,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <section id="empty">
 <div class="card">
 <h2>알림 추가</h2>
-<p>고른 날짜와 시간에 빈자리가 생기면 메일을 보내요. 날짜와 시간은 여러 개 고를 수 있어요.</p>
+<p>고른 날짜와 시간에 빈자리가 생기면 메일을 보내요.<br>날짜는 하나, 시간은 여러 개 고를 수 있어요.</p>
 <select id="place" aria-label="테니스장"></select>
 <select id="court" aria-label="코트"></select>
 <div class="month">
@@ -128,14 +129,17 @@ async function load() {
   settings = {...settings, ...JSON.parse(new TextDecoder().decode(bytes))};
 }
 
+const fail = text => { say(""); alert(text); return false; };
+
 async function change(edit, done) {
-  if (!ready) return say("설정을 아직 못 읽었어요. 새로고침해 주세요.");
-  if (!getToken()) { show("setting"); return say("먼저 GitHub 토큰을 저장해 주세요."); }
+  if (!ready) return fail("설정을 아직 못 읽었어요. 새로고침해 주세요.");
+  if (!getToken()) { fail("저장하지 못했어요. 먼저 GitHub 토큰을 저장해 주세요."); show("setting"); return false; }
   const before = structuredClone(settings);
   edit();
   const buttons = () => document.querySelectorAll("button");
   buttons().forEach(b => b.disabled = true);
   say("저장 중...");
+  let ok = false;
   try {
     const bytes = new TextEncoder().encode(JSON.stringify(settings, null, 1));
     const res = await fetch(API, {method: "PUT", headers: headers(), body: JSON.stringify(
@@ -143,13 +147,15 @@ async function change(edit, done) {
     if (!res.ok) throw new Error(res.status);
     sha = (await res.json()).content.sha;
     say(done);
+    ok = true;
   } catch (e) {
     settings = before;
-    say(`저장하지 못했어요 (${e.message}). 토큰 권한을 확인하고 새로고침해 주세요.`);
+    fail(`저장하지 못했어요 (${e.message}). 토큰 권한을 확인하고 새로고침해 주세요.`);
   }
   draw();
   buttons().forEach(b => b.disabled = false);
   drawCal();
+  return ok;
 }
 
 function row(text, onDelete, ended) {
@@ -229,7 +235,13 @@ function drawCal() {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   for (let n = 1; n <= last; n++) {
     const d = `${month}-${String(n).padStart(2, "0")}`;
-    const b = chip(n, pickedDates.has(d), () => toggle(pickedDates, d));
+    const b = chip(n, pickedDates.has(d), () => {
+      const again = pickedDates.has(d);
+      pickedDates.clear();                  // 날짜는 한 번에 하나만
+      pickedTimes.clear();
+      if (!again) pickedDates.add(d);
+      drawCal();
+    });
     b.disabled = !timesOf(d).length;
     b.setAttribute("aria-label", dateLabel(d));
     cells.push(b);
@@ -239,7 +251,6 @@ function drawCal() {
   const times = [...new Set([...pickedDates].flatMap(timesOf))].sort();
   pickedTimes.forEach(t => times.includes(t) || pickedTimes.delete(t));
   $("times").replaceChildren(...times.map(t => chip(t, pickedTimes.has(t), () => toggle(pickedTimes, t))));
-  if (!times.length) $("times").textContent = "날짜를 먼저 골라 주세요.";
 }
 
 function moveMonth(step) {
@@ -257,18 +268,19 @@ $("fav").onclick = () => {
   if (!p || settings.favorites.includes(p)) return say("이미 추가했거나 고를 곳이 없어요.");
   change(() => settings.favorites.push(p), "즐겨찾기에 저장했어요.");
 };
-$("add").onclick = () => {
+$("add").onclick = async () => {
   const svc = $("court").value;
   const picked = [...pickedDates].sort().flatMap(date =>
     timesOf(date).filter(t => pickedTimes.has(t)).map(time => ({date, time})));
-  if (!svc || !picked.length) return say("날짜와 시간을 골라 주세요.");
+  if (!svc || !picked.length) return fail("알림을 추가하지 못했어요. 날짜와 시간을 골라 주세요.");
   const added = picked.filter(p =>
     !settings.alerts.some(a => a.svc === svc && a.date === p.date && a.time === p.time));
-  if (!added.length) return say("이미 추가한 알림이에요.");
+  if (!added.length) return fail("이미 추가한 알림이에요.");
   const place = $("place").value, name = $("court").selectedOptions[0].text;
-  change(() => added.forEach((p, i) => settings.alerts.push(
+  const ok = await change(() => added.forEach((p, i) => settings.alerts.push(
     {id: `${Date.now()}-${i}`, place, svc, court: name, ...p})),
     `알림 ${added.length}개를 저장했어요.`);
+  if (ok) { pickedDates.clear(); pickedTimes.clear(); drawCal(); }   // 보던 달은 그대로
 };
 $("saveTime").onclick = () => {
   const time = $("digestTime").value;
