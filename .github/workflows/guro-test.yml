@@ -1,0 +1,69 @@
+name: 구로 데이터 형식 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 브라우저 설치
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: 요청 형식과 코트 목록 확인
+        run: |
+          python3 - <<'PY'
+          import json, re
+          from playwright.sync_api import sync_playwright
+
+          URL = "https://www.guro-gurosportsclub.or.kr/fmcs/3?facilities_type=T&base_date=20270102&rent_type=1001&center=GUROSP03&part=03&place=1"
+          STATUS = {"예약가능", "예약완료", "예약불가", "마감", "접수마감"}
+
+          def safe(v):
+              # 예약자 정보가 남지 않게 숫자, 영문 코드, 상태 글자만 보여준다
+              if isinstance(v, str) and v not in STATUS and not re.fullmatch(r"[0-9A-Za-z:~;,._ -]{0,30}", v):
+                  return "**"
+              return v
+
+          def rows_of(data):
+              if isinstance(data, list):
+                  return data
+              if isinstance(data, dict):
+                  for v in data.values():
+                      if isinstance(v, list):
+                          return v
+                  return [data]
+              return []
+
+          def show(res):
+              req = res.request
+              if "/rest/" not in req.url:
+                  return
+              path = req.url.split("/rest/")[1]
+              print(f"\n[{path}]")
+              body = re.sub(r"(?i)([^&]*(token|csrf)[^=&]*=)[^&]*", r"\1**", req.post_data or "")
+              print("  보낸 값:", body[:300])
+              try:
+                  data = res.json()
+              except Exception:
+                  print("  응답이 JSON이 아님")
+                  return
+              rows = rows_of(data)
+              print("  항목 수:", len(rows))
+              if path.startswith("common/"):   # 센터, 시설, 코트 이름 목록
+                  for r in rows[:30]:
+                      print("   ", json.dumps(r, ensure_ascii=False)[:250])
+              else:
+                  for r in rows[:3]:
+                      if isinstance(r, dict):
+                          print("   ", json.dumps({k: safe(v) for k, v in r.items()}, ensure_ascii=False)[:600])
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.on("response", show)
+              page.goto(URL, wait_until="networkidle", timeout=60000)
+              page.wait_for_timeout(3000)
+              browser.close()
+          PY
