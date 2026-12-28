@@ -1,0 +1,70 @@
+name: 강서 구로 시간표 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 로그인 없이 시간표가 읽히는지 확인
+        run: |
+          python3 - <<'PY'
+          import html, re, time, urllib.error, urllib.request, urllib.robotparser
+          from urllib.parse import urljoin
+
+          SITES = {
+              "강서": "https://sports.gangseo.seoul.kr/fmcs/28?facilities_type=L&base_date=20261228&rent_type=1001&center=GANGSEO02&part=03&place=5",
+              "구로": "https://www.guro-gurosportsclub.or.kr/fmcs/3?facilities_type=T&base_date=20270102&rent_type=1001&center=GUROSP03&part=03&place=1",
+          }
+
+          def get(url):
+              time.sleep(3)  # 서버에 부담을 주지 않게 천천히
+              with urllib.request.urlopen(url, timeout=30) as r:
+                  return r.read().decode("utf-8", "replace")
+
+          def allowed(url):
+              rp = urllib.robotparser.RobotFileParser()
+              try:
+                  rp.parse(get(urljoin(url, "/robots.txt")).splitlines())
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return True
+                  raise
+              return rp.can_fetch("*", url)
+
+          def hide_names(s):
+              return re.sub(r"[^\s<>()]*\*[^\s<>]*", "**", s)  # 예약자 이름은 남기지 않는다
+
+          for name, url in SITES.items():
+              print(f"\n===== {name} =====")
+              try:
+                  if not allowed(url):
+                      print("robots.txt가 막아서 읽지 않음")
+                      continue
+                  page = get(url)
+                  times = re.findall(r"\d\d:\d\d ?~ ?\d\d:\d\d", page)
+                  print("접속 성공,", len(page), "자 / 시간 칸", len(times), "개")
+                  print("예약가능", page.count("예약가능"), "/ 예약마감", page.count("예약마감"), "/ 로그인이 필요", page.count("로그인이 필요"))
+                  if times:
+                      i = page.find(times[0])
+                      print("----- 첫 시간 칸 주변 -----")
+                      print(hide_names(page[max(0, i - 700): i + 1500]))
+                  else:
+                      print("----- 시간표를 불러오는 코드 후보 -----")
+                      hits = [l.strip() for l in page.split("\n") if re.search(r"ajax|url ?:|\.load\(|\$\.(get|post)|fetch\(", l)]
+                      for l in hits[:25]:
+                          print(hide_names(l[:160]))
+                  for href, t in re.findall(r'(?s)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', page):
+                      if "이용약관" in re.sub(r"<[^>]+>", "", t):
+                          terms = re.sub(r"<[^>]+>", "\n", get(urljoin(url, html.unescape(href))))
+                          bad = [l.strip() for l in terms.split("\n") if re.search("매크로|크롤|스크래|자동화|자동 ?프로그램|자동 ?수집", l)]
+                          print("약관의 자동 수집 금지 관련 문구:", "" if bad else "찾지 못함")
+                          for l in bad[:10]:
+                              print("  -", l[:200])
+                          break
+                  else:
+                      print("이용약관 링크를 찾지 못함")
+              except Exception as e:
+                  print("접속 실패:", e)
+          PY
