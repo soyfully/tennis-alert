@@ -1,0 +1,83 @@
+name: 다른 지역 접속 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 강서, 구로, 강동, 김포 확인
+        run: |
+          python3 - <<'PY'
+          import html, re, time, urllib.error, urllib.request, urllib.robotparser
+          from urllib.parse import urljoin, urlsplit
+
+          SITES = {
+              "강서": "https://sports.gangseo.seoul.kr/fmcs/64",
+              "구로": "https://www.guro-gurosportsclub.or.kr/fmcs/3",
+              "강동": "https://gdgd.igangdong.or.kr/",
+              "김포": "https://www.gimposports.or.kr/bbs/orderCal.php",
+          }
+
+          def get(url):
+              time.sleep(3)  # 서버에 부담을 주지 않게 천천히
+              with urllib.request.urlopen(url, timeout=30) as r:
+                  return r.geturl(), r.read().decode("utf-8", "replace")
+
+          def lines(s):
+              s = re.sub(r"(?is)<(script|style).*?</\1>", " ", s)
+              s = html.unescape(re.sub(r"<[^>]+>", "\n", s))
+              return [l.strip() for l in s.split("\n") if l.strip()]
+
+          def robots(url):
+              """robots.txt가 허용할 때만 읽는다."""
+              rp = urllib.robotparser.RobotFileParser()
+              try:
+                  rp.parse(get(urljoin(url, "/robots.txt"))[1].splitlines())
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return lambda u: True
+                  raise
+              return lambda u: rp.can_fetch("*", u)
+
+          def show(label, url, allowed):
+              if not allowed(url):
+                  print(f"  {label}: robots.txt가 막아서 읽지 않음")
+                  return ""
+              final, body = get(url)
+              print(f"  {label}: 접속 성공, {len(body)}자, {final}")
+              return body
+
+          for name, url in SITES.items():
+              print(f"\n===== {name} =====")
+              try:
+                  allowed = robots(url)
+                  page = show("첫 화면", url, allowed)
+                  links = {}
+                  for href, t in re.findall(r'(?s)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', page):
+                      t = " ".join(lines(t))
+                      full = urljoin(url, html.unescape(href))
+                      if urlsplit(full).netloc != urlsplit(url).netloc:
+                          continue
+                      for key in ("예약현황", "이용약관"):
+                          if key in t:
+                              links.setdefault(key, full)
+                  for key, link in links.items():
+                      body = show(key, link, allowed)
+                      found = lines(body)
+                      if key == "예약현황":
+                          for l in [l for l in found if re.search(r"\d\d:\d\d|로그인 ?후|로그인이 필요", l)][:15]:
+                              print("    ", l[:120])
+                      else:
+                          hits = [l for l in found if re.search("매크로|자동|크롤|수집", l) and "이메일" not in l]
+                          print("    자동 수집 관련 문구:", "" if hits else "찾지 못함")
+                          for l in hits[:10]:
+                              print("     -", l[:200])
+                  for l in [l for l in lines(page) if re.search("로그인이 필요|로그인 후", l)][:3]:
+                      print("    ", l[:120])
+                  if page and "예약현황" not in links:
+                      print("  예약현황 링크를 첫 화면에서 찾지 못함")
+              except Exception as e:
+                  print("  접속 실패:", e)
+          PY
