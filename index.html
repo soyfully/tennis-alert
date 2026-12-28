@@ -48,7 +48,6 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 .slots span{padding:4px 10px;border-radius:999px;background:#f4f4f5;font-size:.85rem;font-weight:600}
 .court a{flex:none;padding:8px 14px;border-radius:999px;background:#222;color:#fff;font-size:.85rem;font-weight:600;text-decoration:none}
 #checked{margin:0;text-align:center;white-space:pre-line}
-#refresh{display:block;margin:8px auto 0;min-height:36px;padding:0 16px;border-radius:999px;font-size:.85rem}
 h2 small{margin-left:6px;font-size:.8rem;font-weight:400;color:#999}
 </style>
 </head>
@@ -94,7 +93,6 @@ h2 small{margin-left:6px;font-size:.8rem;font-weight:400;color:#999}
 </div>
 <div id="openCal"></div>
 <p id="checked"></p>
-<button id="refresh">↻ 새로고침</button>
 </div>
 <div id="results"></div>
 </section>
@@ -356,9 +354,6 @@ $("openPrev").onclick = () => moveOpenMonth(-1);
 $("openNext").onclick = () => moveOpenMonth(1);
 const refresh = () => loadCatalog().then(drawOpen);
 setInterval(drawChecked, 60000);
-$("refresh").onclick = () => refresh()
-  .then(() => say("새로 가져왔어요."))
-  .catch(() => say("가져오지 못했어요. 잠시 후 다시 눌러 주세요."));
 $("add").onclick = async () => {
   const svc = $("court").value;
   const picked = [...pickedDates].sort().flatMap(date =>
