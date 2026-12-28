@@ -1,0 +1,78 @@
+name: 김포 테니스장 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코트 수와 시간표 확인
+        run: |
+          python3 - <<'PY'
+          import http.cookiejar, json, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
+          from datetime import datetime, timedelta, timezone
+
+          SITE = "https://yeyak.guc.or.kr"
+          PAGE = SITE + "/fmcs/11"
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+          count = 0
+
+          def request(url, data=None, headers={}):
+              global count
+              time.sleep(1)
+              count += 1
+              body = urllib.parse.urlencode(data).encode() if data is not None else None
+              with opener.open(urllib.request.Request(url, body, headers), timeout=20) as r:
+                  return r.read().decode("utf-8", "replace")
+
+          rp = urllib.robotparser.RobotFileParser()
+          try:
+              rp.parse(request(SITE + "/robots.txt").splitlines())
+              if not rp.can_fetch("*", PAGE) or not rp.can_fetch("*", SITE + "/rest/facilities/place_time_state_list"):
+                  raise SystemExit("robots.txt가 막아서 읽지 않음")
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+
+          page = request(PAGE)
+          headers = {"X-Requested-With": "XMLHttpRequest", "Referer": PAGE}
+          token = re.search(r'name="_csrf" content="([^"]+)"', page)
+          name = re.search(r'name="_csrf_header" content="([^"]+)"', page)
+          if token and name:
+              headers[name[1]] = token[1]
+          print("첫 화면 접속 성공,", len(page), "자")
+
+          def rows(api, **data):
+              res = json.loads(request(f"{SITE}/rest/{api}", data, headers))
+              if isinstance(res, dict):
+                  res = next((v for v in res.values() if isinstance(v, list)), [res])
+              return res
+
+          tennis = []
+          seen = []
+          for c in rows("common/company", type="F"):
+              for p in rows("common/part", company_code=c["comcd"], group_code=""):
+                  seen.append(f"{c['comnm']} / {p['part_nm']}")
+                  if "테니스" in p["part_nm"]:
+                      places = rows("common/place", company_code=c["comcd"], group_cd="", part_code=p["part_cd"])
+                      print(f"\n{c['comnm']} / {p['part_nm']} ({c['comcd']}, {p['part_cd']}): 코트 {len(places)}개")
+                      for q in places:
+                          print("   ", q["place_cd"], q["place_nm"])
+                          tennis.append((c["comcd"], p["part_cd"], q["place_cd"]))
+          print("\n테니스 코트 합계:", len(tennis))
+          if not tennis:
+              print("전체 시설 목록:", seen)
+
+          if tennis:
+              today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+              com, part, place = tennis[0]
+              q = dict(company_code=com, part_code=part, place_code=place, base_date=today, rent_type="1001", mem_no="")
+              month = rows("facilities/place_month_state_list", **q)
+              print("\n달력 상태 종류:", sorted({str(r.get("state_nm")) for r in month}))
+              slots = rows("facilities/place_time_state_list", **q)
+              print("오늘 시간 칸:", len(slots))
+              for r in slots:  # 예약자 정보는 출력하지 않는다
+                  print("   ", r.get("start_time"), r.get("end_time"), "use_yn=", r.get("use_yn"), r.get("rent_amt"))
+          print("\n사이트에 보낸 요청:", count, "번")
+          PY
