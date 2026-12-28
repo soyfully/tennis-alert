@@ -1,0 +1,76 @@
+name: 강서 구로 브라우저 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 브라우저 설치
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: 화면을 띄워 시간표 확인
+        run: |
+          python3 - <<'PY'
+          import re, sys, time, urllib.error, urllib.request, urllib.robotparser
+          from urllib.parse import urljoin
+          from playwright.sync_api import sync_playwright
+
+          SITES = {
+              "강서": "https://sports.gangseo.seoul.kr/fmcs/28?facilities_type=L&base_date=20261228&rent_type=1001&center=GANGSEO02&part=03&place=5",
+              "구로": "https://www.guro-gurosportsclub.or.kr/fmcs/3?facilities_type=T&base_date=20270102&rent_type=1001&center=GUROSP03&part=03&place=1",
+          }
+
+          def allowed(url):
+              rp = urllib.robotparser.RobotFileParser()
+              try:
+                  with urllib.request.urlopen(urljoin(url, "/robots.txt"), timeout=30) as r:
+                      rp.parse(r.read().decode("utf-8", "replace").splitlines())
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return True
+                  raise
+              return rp.can_fetch("*", url)
+
+          def hide_names(s):
+              return re.sub(r"[^\s<>()\"=]*\*[^\s<>\"]*", "**", s)  # 예약자 이름은 남기지 않는다
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for name, url in SITES.items():
+                  print(f"\n===== {name} =====")
+                  try:
+                      if not allowed(url):
+                          print("robots.txt가 막아서 읽지 않음")
+                          continue
+                      page = browser.new_page()
+                      calls = []
+                      page.on("request", lambda r: calls.append(f"{r.method} {r.url}") if r.resource_type in ("xhr", "fetch") else None)
+                      res = page.goto(url, wait_until="networkidle", timeout=60000)
+                      page.wait_for_timeout(3000)
+                      print("응답", res.status if res else "없음")
+                      if page.locator("img[src*='aptcha' i]:visible, input[name*='captcha' i]:visible, input[id*='captcha' i]:visible").count():
+                          print("자동입력 방지 창이 있어 여기서 멈춤")
+                          page.close()
+                          continue
+                      text = page.inner_text("body")
+                      times = re.findall(r"\d\d:\d\d ?~ ?\d\d:\d\d", text)
+                      print("시간 칸", len(times), "개 / 예약가능", text.count("예약가능"), "/ 예약완료", text.count("예약완료"))
+                      print("화면이 따로 부른 주소:")
+                      for c in calls[:10]:
+                          print("  ", c[:200])
+                      if times:
+                          # 첫 시간 칸이 들어 있는 줄의 구조
+                          row = page.get_by_text(times[0]).first.locator("xpath=ancestor::*[self::tr or self::li or self::div][1]")
+                          print("----- 첫 시간 줄의 구조 -----")
+                          print(hide_names(row.evaluate("e => e.outerHTML"))[:1500])
+                          print("----- 화면 글자 일부 -----")
+                          print(hide_names(text[max(0, text.find(times[0]) - 200):][:900]))
+                      page.close()
+                  except Exception as e:
+                      print("실패:", str(e)[:300])
+                  time.sleep(3)
+              browser.close()
+          PY
