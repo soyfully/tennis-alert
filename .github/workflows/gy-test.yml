@@ -1,0 +1,48 @@
+name: 고양 사이트 접속 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 접속, 코트 목록, 자동 수집 문구 확인
+        run: |
+          python3 - <<'PY'
+          import html, re, time, urllib.request
+
+          BASE = "https://www.gytennis.or.kr"
+
+          def get(path):
+              time.sleep(2)  # 서버에 부담을 주지 않게 천천히
+              try:
+                  with urllib.request.urlopen(BASE + path, timeout=30) as r:
+                      body = r.read().decode("utf-8", "replace")
+                  print(f"\n[{path}] 접속 성공 {r.status}, {len(body)}자")
+                  return body
+              except Exception as e:
+                  print(f"\n[{path}] 접속 실패: {e}")
+                  return ""
+
+          def text(s):
+              s = re.sub(r"(?is)<(script|style).*?</\1>", " ", s)
+              return html.unescape(re.sub(r"<[^>]+>", "\n", s))
+
+          page = get("/daily/1")
+          print("월별 빈 자리 정보(ensdat):", "있음" if "ensdat" in page else "없음")
+          links = re.findall(r'(?s)<a[^>]+href="[^"]*/daily/(\d+)[^"]*"[^>]*>(.*?)</a>', page)
+          for num, name in sorted({(int(n), " ".join(text(t).split())) for n, t in links}):
+              print("  코트", num, name)
+
+          for path in ["/guide", "/robots.txt"]:
+              body = get(path)
+              if path == "/robots.txt":
+                  print(body[:800])
+                  continue
+              lines = [l.strip() for l in text(body).split("\n") if l.strip()]
+              hits = [l for l in lines if re.search("매크로|자동|프로그램|크롤|수집", l)]
+              print("자동 수집 관련 문구:", "" if hits else "찾지 못함")
+              for l in hits:
+                  print("  -", l[:200])
+          PY
